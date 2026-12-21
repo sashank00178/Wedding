@@ -403,7 +403,7 @@ function GalleryContent() {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Button asChild className="bg-gold text-black hover:bg-gold/90 font-semibold text-sm">
-                <Link href="/#booking">
+                <Link href="/booking">
                   Reserve Your Date
                   <ArrowRight className="h-4 w-4 ml-1.5" />
                 </Link>
@@ -487,7 +487,7 @@ function GalleryContent() {
               </div>
               <div className="mt-3 flex items-center justify-center gap-3">
                 <Button asChild size="sm" className="bg-gold text-black hover:bg-gold/90 font-semibold text-xs">
-                  <Link href="/#booking">
+                  <Link href="/booking">
                     Book a Shoot Like This
                   </Link>
                 </Button>

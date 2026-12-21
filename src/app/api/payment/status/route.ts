@@ -45,6 +45,7 @@ export async function GET(req: NextRequest) {
     let metadata: {
       customerEmail?: string;
       bookingDate?: string;
+      timeSlotId?: string;
       serviceDetails?: string;
       message?: string;
     } = {};
@@ -57,6 +58,20 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    let timeSlotInfo: {
+      id: string;
+      key: string;
+      name: string;
+      startTime: string;
+      endTime: string;
+    } | null = null;
+    if (metadata.timeSlotId) {
+      timeSlotInfo = await db.timeSlot.findUnique({
+        where: { id: metadata.timeSlotId },
+        select: { id: true, key: true, name: true, startTime: true, endTime: true },
+      });
+    }
+
     return NextResponse.json({
       success: true,
       order: {
@@ -66,6 +81,7 @@ export async function GET(req: NextRequest) {
         customerPhone: paymentOrder.customerPhone,
         customerEmail: metadata.customerEmail || null,
         bookingDate: metadata.bookingDate || null,
+        timeSlot: timeSlotInfo,
         packageName: paymentOrder.packageName,
         serviceDetails: metadata.serviceDetails || paymentOrder.packageName,
         amount: paymentOrder.amount,

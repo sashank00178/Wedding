@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createBooking, getRecentBookings } from "@/services/bookingService";
+import { getRecentBookings } from "@/services/bookingService";
+import {
+  createInquiryBookingWithCheck,
+  SlotConflictError,
+} from "@/services/availabilityService";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { name, email, phone, service, date, message } = body ?? {};
+    const { name, email, phone, service, date, timeSlotId, message } = body ?? {};
 
     if (!name || !email || !phone || !service || !date) {
       return NextResponse.json(
@@ -15,12 +19,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const booking = await createBooking({
+    const booking = await createInquiryBookingWithCheck({
       name,
       email,
       phone,
       service,
       date,
+      timeSlotId: timeSlotId || null,
       message,
     });
 
@@ -30,6 +35,12 @@ export async function POST(req: NextRequest) {
       bookingId: booking.id,
     });
   } catch (err) {
+    if (err instanceof SlotConflictError) {
+      return NextResponse.json(
+        { success: false, message: err.message },
+        { status: 409 }
+      );
+    }
     console.error("[POST /api/bookings] error:", err);
     return NextResponse.json(
       { success: false, message: "Server error while saving booking" },

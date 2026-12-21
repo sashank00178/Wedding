@@ -214,33 +214,25 @@ export function Header() {
     setMobileOpen(false)
     setScrolled(true)
 
-    if (pathname === '/') {
-      // Dispatch global synchronization event
+    if (pathname === '/booking') {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent('booking-tab-change', { detail: tab })
         )
-        const targetHash = tab === 'advance' ? '#advance-booking' : '#booking'
-        history.replaceState(null, '', targetHash)
-        setCurrentHash(targetHash)
-      }
-
-      const el = document.querySelector('#booking')
-      if (el) {
-        const currentY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0
-        const top = el.getBoundingClientRect().top + currentY - 70
-        window.scrollTo({ top, behavior: 'smooth' })
+        const url = new URL(window.location.href)
+        url.searchParams.set('tab', tab)
+        window.history.replaceState(null, '', url.toString())
       }
     } else {
-      router.push(`/#booking?tab=${tab}`)
+      router.push(`/booking?tab=${tab}`)
     }
   }
 
   const isBookingActive =
+    pathname === '/booking' ||
     currentHash === '#booking' ||
     currentHash === '#advance-booking' ||
-    currentHash === '#payment' ||
-    pathname === '/booking'
+    currentHash === '#payment'
 
   return (
     <header
@@ -286,7 +278,7 @@ export function Header() {
         <nav className="hidden lg:flex items-center gap-8">
           {NAV_LINKS.map((link) => {
             // Render interactive dropdown for Booking
-            if (link.href === '#booking') {
+            if (link.href === '#booking' || link.href === '/booking' || link.href === '/#booking') {
               return (
                 <div
                   key="booking-dropdown"
@@ -484,7 +476,7 @@ export function Header() {
             className="hidden md:inline-flex h-9 px-3.5 text-xs bg-gold text-black hover:bg-gold/90 font-semibold uppercase tracking-wider shrink-0"
           >
             <a
-              href={pathname === '/' ? '#booking' : '/#booking'}
+              href="/booking?tab=booking"
               onClick={(e) => {
                 e.preventDefault()
                 navigateToBookingTab('booking')
@@ -616,7 +608,7 @@ export function Header() {
                 className="h-11 bg-gold text-black hover:bg-gold/90 font-bold text-xs uppercase tracking-wider shadow-sm rounded-xl"
               >
                 <a
-                  href={pathname === '/' ? '#booking' : '/#booking'}
+                  href="/booking?tab=booking"
                   onClick={(e) => {
                     e.preventDefault()
                     setMobileOpen(false)

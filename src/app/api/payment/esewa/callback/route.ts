@@ -9,6 +9,11 @@ import {
   sendAdvanceBookingConfirmation,
   sendAdminAdvanceBookingNotification,
 } from '@/services/emailService';
+import {
+  convertSlotHold,
+  releaseSlotHold,
+  toCanonicalAdDate,
+} from '@/services/availabilityService';
 
 export const runtime = "nodejs";
 
@@ -35,12 +40,21 @@ export async function GET(req: NextRequest) {
 
   // 1. Explicit failure or cancellation callback
   if (statusParam === "failure" && !rawData) {
-    return NextResponse.redirect(
-      new URL(
-        "/booking/status?status=failure&reason=cancelled_by_user",
-        baseUrl
-      )
-    );
+    const uuidParam = searchParams.get("uuid");
+    if (uuidParam) {
+      await releaseSlotHold(uuidParam);
+      await db.paymentOrder.updateMany({
+        where: { transactionUuid: uuidParam, status: "initiated" },
+        data: { status: "failed" },
+      });
+    }
+    const failUrl = new URL("/booking/status", baseUrl);
+    failUrl.searchParams.set("status", "failure");
+    failUrl.searchParams.set("reason", "cancelled_by_user");
+    if (uuidParam) {
+      failUrl.searchParams.set("uuid", uuidParam);
+    }
+    return NextResponse.redirect(failUrl);
   }
 
   // If no data parameter exists
@@ -99,6 +113,7 @@ export async function GET(req: NextRequest) {
   let metadata: {
     customerEmail?: string;
     bookingDate?: string;
+    timeSlotId?: string;
     serviceDetails?: string;
     message?: string;
     [key: string]: unknown;
@@ -158,32 +173,71 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    // B. Create confirmed Booking record in DB
+    // B. Check for slot conflict (late payment after 15m hold expiration) and create Booking record
     let bookingId = "";
+    let isConflict = false;
     try {
       const customerEmail =
         metadata.customerEmail?.trim() ||
         `${paymentOrder.customerPhone.replace(/[^0-9]/g, "")}@phone.weddingmomentnepal.com`;
-      const bookingDate =
+      const rawDate =
         metadata.bookingDate?.trim() ||
         new Date().toISOString().split("T")[0];
+      const canonicalBookingDate = toCanonicalAdDate(rawDate);
       const serviceLabel =
         metadata.serviceDetails?.trim() || paymentOrder.packageName;
 
-      const booking = await db.booking.create({
-        data: {
-          name: paymentOrder.customerName,
-          email: customerEmail,
-          phone: paymentOrder.customerPhone,
-          service: serviceLabel,
-          date: bookingDate,
-          status: "confirmed", // Automatically confirmed upon payment
-          message: `[Advance Paid via eSewa] NPR ${paymentOrder.amount.toLocaleString()} | Ref: ${refId} | Txn: ${transaction_uuid}${
-            metadata.message ? ` | Notes: ${metadata.message}` : ""
-          }`,
-        },
-      });
-      bookingId = booking.id;
+      // Check if slot was booked by someone else after hold expired
+      if (metadata.timeSlotId) {
+        const slotOccupied = await db.booking.findFirst({
+          where: {
+            date: canonicalBookingDate,
+            timeSlotId: metadata.timeSlotId,
+            status: { in: ["confirmed", "completed"] },
+          },
+        });
+        if (slotOccupied) {
+          isConflict = true;
+        }
+      }
+
+      if (isConflict) {
+        // Late payment conflict: keep payment valid, flag booking for admin resolution
+        const booking = await db.booking.create({
+          data: {
+            name: paymentOrder.customerName,
+            email: customerEmail,
+            phone: paymentOrder.customerPhone,
+            service: serviceLabel,
+            date: canonicalBookingDate,
+            status: "pending",
+            message: `[LATE PAYMENT - SLOT CONFLICT] NPR ${paymentOrder.amount.toLocaleString()} | Ref: ${refId} | Txn: ${transaction_uuid} | Slot ${metadata.timeSlotId} was booked by another client while checkout was pending. Needs admin manual rescheduling.${
+              metadata.message ? ` | Notes: ${metadata.message}` : ""
+            }`,
+          },
+        });
+        bookingId = booking.id;
+      } else {
+        // Normal success: confirmed booking with slot reserved
+        const booking = await db.booking.create({
+          data: {
+            name: paymentOrder.customerName,
+            email: customerEmail,
+            phone: paymentOrder.customerPhone,
+            service: serviceLabel,
+            date: canonicalBookingDate,
+            timeSlotId: metadata.timeSlotId || null,
+            status: "confirmed", // Automatically confirmed upon payment
+            message: `[Advance Paid via eSewa] NPR ${paymentOrder.amount.toLocaleString()} | Ref: ${refId} | Txn: ${transaction_uuid}${
+              metadata.message ? ` | Notes: ${metadata.message}` : ""
+            }`,
+          },
+        });
+        bookingId = booking.id;
+
+        // Convert the slot hold to confirmed
+        await convertSlotHold(transaction_uuid);
+      }
     } catch (err) {
       console.error("[eSewa Callback] Error creating Booking record:", err);
     }
@@ -224,9 +278,9 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // D. Redirect to clear success status screen
+    // D. Redirect to clear status screen (success or conflict resolution)
     const redirectUrl = new URL("/booking/status", baseUrl);
-    redirectUrl.searchParams.set("status", "success");
+    redirectUrl.searchParams.set("status", isConflict ? "conflict" : "success");
     redirectUrl.searchParams.set("uuid", transaction_uuid);
     redirectUrl.searchParams.set("ref", refId);
     if (bookingId) {
@@ -240,6 +294,9 @@ export async function GET(req: NextRequest) {
   console.warn(
     `[eSewa Callback] Transaction ${transaction_uuid} failed verification. Status: ${verification.status}, Error: ${verification.error}`
   );
+
+  // Release any active hold so the slot becomes free for others immediately
+  await releaseSlotHold(transaction_uuid);
 
   await db.paymentOrder.update({
     where: { transactionUuid: transaction_uuid },

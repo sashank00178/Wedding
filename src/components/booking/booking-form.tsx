@@ -27,6 +27,7 @@ import { SERVICES, SITE, type ServiceInfo } from '@/utils/siteConfig'
 import { cn } from '@/utils/common'
 import { WhatsAppIcon, STUDIO_WHATSAPP_PHONE } from '@/components/layout/whatsapp-button'
 import { NepaliDatePicker } from '@/components/ui/nepali-date-picker'
+import { BookingCalendar } from '@/components/booking/booking-calendar'
 import { formatBsDate } from '@/utils/nepaliDate'
 
 type TabMode = 'booking' | 'advance'
@@ -666,7 +667,7 @@ export function createAdvanceBookingWhatsAppUrl(params: {
   return `https://wa.me/9779856010315?text=${encodeURIComponent(text)}`
 }
 
-export function Booking() {
+export function Booking({ isStandalonePage = false }: { isStandalonePage?: boolean } = {}) {
   const [activeTab, setActiveTab] = React.useState<TabMode>('booking')
   const [servicesList, setServicesList] = React.useState<ServiceInfo[]>(SERVICES)
 
@@ -705,6 +706,13 @@ export function Booking() {
     date: '',
     packageKey: 'wedding-combo-all',
   })
+
+  // Availability & Time Slot states
+  const [bookingTimeSlotId, setBookingTimeSlotId] = React.useState<string>('')
+  const [bookingTimeSlotKey, setBookingTimeSlotKey] = React.useState<string>('')
+  const [paymentTimeSlotId, setPaymentTimeSlotId] = React.useState<string>('')
+  const [paymentTimeSlotKey, setPaymentTimeSlotKey] = React.useState<string>('')
+  const [refreshAvailability, setRefreshAvailability] = React.useState<number>(0)
 
   // Dynamic Package Prices from database
   const [packagesData, setPackagesData] = React.useState<
@@ -1058,6 +1066,11 @@ export function Booking() {
       return
     }
 
+    if (!bookingTimeSlotId) {
+      toast.error('Please select your preferred photoshoot time slot.')
+      return
+    }
+
     if (!mainCategory) {
       toast.error('Please select a Main Category (Indoor or Wedding Photography).')
       return
@@ -1090,10 +1103,19 @@ export function Booking() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...bookingForm,
+          timeSlotId: bookingTimeSlotId,
           service: currentSelectionDetails?.fullServiceLabel || bookingForm.service,
         }),
       })
       const data = await resp.json()
+
+      if (resp.status === 409 || data.status === 409) {
+        toast.error('This slot was just booked. Please choose another.')
+        setRefreshAvailability((prev) => prev + 1)
+        setBookingTimeSlotId('')
+        setBookingSubmitting(false)
+        return
+      }
       if (resp.ok && data.success) {
         // Generate pre-filled WhatsApp message URL
         const waUrl = createBookingWhatsAppUrl({
@@ -1132,6 +1154,8 @@ export function Booking() {
           date: '',
           message: '',
         })
+        setBookingTimeSlotId('')
+        setBookingTimeSlotKey('')
       } else {
         toast.error(data.message || 'Failed to submit booking.')
       }
@@ -1152,8 +1176,8 @@ export function Booking() {
       return
     }
 
-    if (!paymentForm.date) {
-      toast.error('Please select your preferred event or session date.')
+    if (!paymentForm.date || !paymentTimeSlotId) {
+      toast.error('Please select both an event date and a time slot.')
       return
     }
 
@@ -1183,10 +1207,19 @@ export function Booking() {
           customerPhone: paymentForm.phone,
           customerEmail: paymentForm.email,
           bookingDate: paymentForm.date,
+          timeSlotId: paymentTimeSlotId,
           serviceDetails: serviceBreadcrumb,
         }),
       })
       const data = await resp.json()
+
+      if (resp.status === 409 || data.status === 409) {
+        toast.error('This slot was just booked. Please choose another.')
+        setRefreshAvailability((prev) => prev + 1)
+        setPaymentTimeSlotId('')
+        setPaymentSubmitting(false)
+        return
+      }
 
       if (!resp.ok || !data.success) {
         toast.error(data.message || 'Failed to initiate payment.')
@@ -1256,16 +1289,8 @@ export function Booking() {
     }
   }
 
-  return (
-    <Section id="booking" className="py-12 md:py-16 bg-background">
-      <div className="container mx-auto px-4 max-w-6xl">
-        <SectionTitle
-          title="Book Your Session"
-          subtitle="Reserve your date with Wedding Moment Nepal — Pokhara's premier photography team."
-          align="center"
-        />
-
-        <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+  const formContent = (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left: Studio Info */}
           <div className="lg:col-span-4 space-y-5">
             <div className="bg-card border border-border/80 rounded-2xl p-6 shadow-sm">
@@ -1457,15 +1482,19 @@ export function Booking() {
 
                     <div className="space-y-1">
                       <Label htmlFor="booking-date" className="text-xs font-medium text-foreground/80">
-                        Preferred Date (BS) <span className="text-destructive">*</span>
+                        Date &amp; Time Slot (BS) <span className="text-destructive">*</span>
                       </Label>
-                      <NepaliDatePicker
+                      <BookingCalendar
                         id="booking-date"
-                        value={bookingForm.date}
-                        onChange={(adDate) => updateBooking('date', adDate)}
-                        minDate="today"
+                        dateValue={bookingForm.date}
+                        timeSlotIdValue={bookingTimeSlotId}
+                        onChange={(adDate, slotId, slotKey) => {
+                          updateBooking('date', adDate)
+                          setBookingTimeSlotId(slotId)
+                          setBookingTimeSlotKey(slotKey)
+                        }}
+                        refreshTrigger={refreshAvailability}
                         required
-                        placeholder="Select photoshoot date (BS)"
                       />
                     </div>
 
@@ -1526,7 +1555,7 @@ export function Booking() {
 
                   <Button
                     type="submit"
-                    disabled={bookingSubmitting}
+                    disabled={bookingSubmitting || !bookingForm.date || !bookingTimeSlotId}
                     className="w-full bg-gold text-black hover:bg-gold/90 font-semibold h-10 px-6 text-xs uppercase tracking-wider transition-transform active:scale-95 shadow-sm"
                   >
                     {bookingSubmitting ? (
@@ -1612,15 +1641,19 @@ export function Booking() {
                         </div>
                         <div className="space-y-1">
                           <Label htmlFor="pay-date" className="text-xs font-medium text-foreground/80">
-                            Event / Session Date (BS) <span className="text-destructive">*</span>
+                            Event / Session Date &amp; Slot (BS) <span className="text-destructive">*</span>
                           </Label>
-                          <NepaliDatePicker
+                          <BookingCalendar
                             id="pay-date"
-                            value={paymentForm.date}
-                            onChange={(adDate) => updatePayment('date', adDate)}
-                            minDate="today"
+                            dateValue={paymentForm.date}
+                            timeSlotIdValue={paymentTimeSlotId}
+                            onChange={(adDate, slotId, slotKey) => {
+                              updatePayment('date', adDate)
+                              setPaymentTimeSlotId(slotId)
+                              setPaymentTimeSlotKey(slotKey)
+                            }}
+                            refreshTrigger={refreshAvailability}
                             required
-                            placeholder="Select photoshoot date (BS)"
                           />
                         </div>
                       </div>
@@ -1687,7 +1720,7 @@ export function Booking() {
 
                       <Button
                         type="submit"
-                        disabled={paymentSubmitting}
+                        disabled={paymentSubmitting || !paymentForm.date || !paymentTimeSlotId || !currentSelectionDetails?.isValid}
                         className="w-full h-10 font-semibold text-white border-0 bg-[#60bb46] hover:bg-[#54a93d] transition-all text-xs uppercase tracking-wider active:scale-95 shadow-sm"
                       >
                         {paymentSubmitting ? (
@@ -1706,6 +1739,23 @@ export function Booking() {
               )}
             </div>
           </div>
+        </div>
+  )
+
+  if (isStandalonePage) {
+    return <div id="booking">{formContent}</div>
+  }
+
+  return (
+    <Section id="booking" className="py-12 md:py-16 bg-background">
+      <div className="container mx-auto px-4 max-w-6xl">
+        <SectionTitle
+          title="Book Your Session"
+          subtitle="Reserve your date with Wedding Moment Nepal — Pokhara's premier photography team."
+          align="center"
+        />
+        <div className="mt-8">
+          {formContent}
         </div>
       </div>
     </Section>

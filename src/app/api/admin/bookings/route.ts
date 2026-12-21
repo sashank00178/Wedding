@@ -12,6 +12,9 @@ export async function GET(req: Request) {
 
     const bookings = await db.booking.findMany({
       where,
+      include: {
+        timeSlot: true,
+      },
       orderBy: { createdAt: 'desc' },
     })
 
@@ -44,6 +47,26 @@ export async function PATCH(req: Request) {
         { error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` },
         { status: 400 }
       )
+    }
+
+    if (status === 'confirmed') {
+      const existing = await db.booking.findUnique({ where: { id } })
+      if (existing && existing.date && existing.timeSlotId) {
+        const conflict = await db.booking.findFirst({
+          where: {
+            id: { not: id },
+            date: existing.date,
+            timeSlotId: existing.timeSlotId,
+            status: { in: ['confirmed', 'completed'] },
+          },
+        })
+        if (conflict) {
+          return NextResponse.json(
+            { error: 'Cannot confirm booking: This time slot is already confirmed for another booking.' },
+            { status: 409 }
+          )
+        }
+      }
     }
 
     const updated = await db.booking.update({

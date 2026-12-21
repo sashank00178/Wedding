@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from '@/database/client';
 import { getEsewaConfig, generateEsewaSignature } from '@/services/paymentService';
+import {
+  createSlotHold,
+  releaseSlotHold,
+  toCanonicalAdDate,
+} from '@/services/availabilityService';
 
 export const runtime = "nodejs";
 
@@ -20,6 +25,7 @@ export async function POST(req: NextRequest) {
       customerPhone,
       customerEmail,
       bookingDate,
+      timeSlotId,
       serviceDetails,
       message,
     } = body ?? {};
@@ -44,6 +50,34 @@ export async function POST(req: NextRequest) {
       1000 + Math.random() * 9000
     )}`;
 
+    const canonicalBookingDate = bookingDate
+      ? toCanonicalAdDate(String(bookingDate))
+      : "";
+
+    // Create 15-minute slot hold if date and timeSlotId are specified
+    let holdCreated = false;
+    if (canonicalBookingDate && timeSlotId) {
+      try {
+        await createSlotHold({
+          date: canonicalBookingDate,
+          timeSlotId: String(timeSlotId),
+          transactionUuid,
+          holdMinutes: 15,
+        });
+        holdCreated = true;
+      } catch (conflictErr: any) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              conflictErr.message ||
+              "This slot was just booked. Please choose another.",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const esewaConfig = getEsewaConfig();
 
     // Determine application base URL for callback redirects
@@ -55,25 +89,33 @@ export async function POST(req: NextRequest) {
     // Metadata payload stored in rawResponse
     const metadata = {
       customerEmail: String(customerEmail || ""),
-      bookingDate: String(bookingDate || ""),
+      bookingDate: canonicalBookingDate,
+      timeSlotId: timeSlotId ? String(timeSlotId) : undefined,
       serviceDetails: String(serviceDetails || packageName || ""),
       message: message ? String(message) : "",
       initiatedAt: new Date().toISOString(),
     };
 
     // 1. Persist order in DB (status: initiated)
-    await db.paymentOrder.create({
-      data: {
-        gateway: "esewa",
-        customerName: String(customerName).trim(),
-        customerPhone: String(customerPhone).trim(),
-        packageName: String(packageName || "Photography Session").trim(),
-        amount: Number(totalAmount),
-        transactionUuid,
-        status: "initiated",
-        rawResponse: JSON.stringify(metadata),
-      },
-    });
+    try {
+      await db.paymentOrder.create({
+        data: {
+          gateway: "esewa",
+          customerName: String(customerName).trim(),
+          customerPhone: String(customerPhone).trim(),
+          packageName: String(packageName || "Photography Session").trim(),
+          amount: Number(totalAmount),
+          transactionUuid,
+          status: "initiated",
+          rawResponse: JSON.stringify(metadata),
+        },
+      });
+    } catch (dbErr) {
+      if (holdCreated) {
+        await releaseSlotHold(transactionUuid);
+      }
+      throw dbErr;
+    }
 
     // 2. Generate HMAC-SHA256 signature
     const signature = generateEsewaSignature(
@@ -93,7 +135,7 @@ export async function POST(req: NextRequest) {
       product_service_charge: "0",
       product_delivery_charge: "0",
       success_url: `${baseUrl}/api/payment/esewa/callback`,
-      failure_url: `${baseUrl}/api/payment/esewa/callback?status=failure`,
+      failure_url: `${baseUrl}/api/payment/esewa/callback?status=failure&uuid=${encodeURIComponent(transactionUuid)}`,
       signed_field_names: "total_amount,transaction_uuid,product_code",
       signature,
     };

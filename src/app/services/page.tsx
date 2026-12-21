@@ -110,7 +110,7 @@ export default function ServicesPage() {
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
               <Button asChild size="sm" className="h-8 px-3.5 bg-gold text-black hover:bg-gold/90 font-semibold text-xs">
-                <Link href="/#booking">
+                <Link href="/booking">
                   Book a Session
                   <ArrowRight className="h-3.5 w-3.5 ml-1" />
                 </Link>
@@ -293,7 +293,7 @@ export default function ServicesPage() {
                           ) : (
                             <>
                               <Button asChild className="bg-gold text-black hover:bg-gold/90 font-semibold text-xs">
-                                <Link href={`/#booking?service=${service.key}`}>
+                                <Link href={`/booking?service=${service.key}`}>
                                   Book {service.title}
                                   <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
                                 </Link>
@@ -393,7 +393,7 @@ export default function ServicesPage() {
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Button asChild className="bg-gold text-black hover:bg-gold/90 font-semibold text-sm">
-                <Link href="/#booking">
+                <Link href="/booking">
                   Go to Booking Form
                 </Link>
               </Button>

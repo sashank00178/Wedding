@@ -302,20 +302,77 @@ model Coupon {
 // ============================================================
 
 model Booking {
-  id        String   @id @default(cuid())
-  name      String
-  email     String
-  phone     String
-  service   String
-  date      String
-  message   String?
-  status    String   @default("pending") // pending | confirmed | completed | cancelled
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String    @id @default(cuid())
+  name          String
+  email         String
+  phone         String
+  service       String
+  date          String
+  timeSlotId    String?   @map("time_slot_id")
+  holdExpiresAt DateTime? @map("hold_expires_at")
+  message       String?
+  status        String    @default("pending") // pending | confirmed | completed | cancelled
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  timeSlot TimeSlot? @relation(fields: [timeSlotId], references: [id], onDelete: SetNull)
 
   @@index([status])
   @@index([createdAt])
+  @@index([date])
+  @@index([timeSlotId])
   @@map("bookings")
+}
+
+model TimeSlot {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  name      String
+  startTime String   @map("start_time")
+  endTime   String   @map("end_time")
+  isActive  Boolean  @default(true) @map("is_active")
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bookings     Booking[]
+  blockedDates BlockedDate[]
+  slotHolds    SlotHold[]
+
+  @@index([order])
+  @@map("time_slots")
+}
+
+model BlockedDate {
+  id         String   @id @default(cuid())
+  date       String
+  timeSlotId String?  @map("time_slot_id")
+  reason     String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  timeSlot TimeSlot? @relation(fields: [timeSlotId], references: [id], onDelete: Cascade)
+
+  @@unique([date, timeSlotId])
+  @@index([date])
+  @@map("blocked_dates")
+}
+
+model SlotHold {
+  id              String   @id @default(cuid())
+  date            String
+  timeSlotId      String   @map("time_slot_id")
+  transactionUuid String   @unique @map("transaction_uuid")
+  expiresAt       DateTime @map("expires_at")
+  status          String   @default("active") // active | released | converted
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  timeSlot TimeSlot @relation(fields: [timeSlotId], references: [id], onDelete: Cascade)
+
+  @@index([date, timeSlotId, status])
+  @@index([expiresAt])
+  @@map("slot_holds")
 }
 
 model PaymentOrder {

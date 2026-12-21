@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { ChevronDown } from 'lucide-react'
 import { SITE } from '@/utils/siteConfig'
@@ -245,9 +246,9 @@ export function Hero({ initialImages }: HeroProps) {
             size="lg"
             className="bg-gold text-black hover:bg-gold/90 font-semibold px-8 h-12 text-base shadow-lg hover:shadow-gold/20"
           >
-            <a href="#booking" onClick={handleScroll('#booking')}>
+            <Link href="/booking">
               Book a Session
-            </a>
+            </Link>
           </Button>
           <Button
             asChild

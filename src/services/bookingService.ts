@@ -1,4 +1,5 @@
 import { db } from '@/database/client'
+import { toCanonicalAdDate } from '@/services/availabilityService'
 
 export interface CreateBookingParams {
   name: string
@@ -6,6 +7,7 @@ export interface CreateBookingParams {
   phone: string
   service: string
   date: string
+  timeSlotId?: string | null
   message?: string | null
   time?: string | null
   nepaliDate?: string | null
@@ -17,21 +19,29 @@ export interface CreateBookingParams {
 }
 
 export async function createBooking(data: CreateBookingParams) {
+  const canonicalDate = toCanonicalAdDate(data.date)
   return await db.booking.create({
     data: {
       name: String(data.name).trim(),
       email: String(data.email).trim().toLowerCase(),
       phone: String(data.phone).trim(),
       service: String(data.service),
-      date: String(data.date),
+      date: canonicalDate,
+      timeSlotId: data.timeSlotId || null,
       message: data.message ? String(data.message) : null,
       status: 'pending',
+    },
+    include: {
+      timeSlot: true,
     },
   })
 }
 
 export async function getRecentBookings(limit = 50) {
   return await db.booking.findMany({
+    include: {
+      timeSlot: true,
+    },
     orderBy: { createdAt: 'desc' },
     take: limit,
   })
@@ -40,6 +50,9 @@ export async function getRecentBookings(limit = 50) {
 export async function getBookingById(id: string) {
   return await db.booking.findUnique({
     where: { id },
+    include: {
+      timeSlot: true,
+    },
   })
 }
 
